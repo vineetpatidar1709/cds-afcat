@@ -1,1 +1,9 @@
-export default { base: './', build: { chunkSizeWarningLimit: 700 } };
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  base: './',
+  plugins: [],
+  build: {
+    chunkSizeWarningLimit: 700,
+  },
+});
