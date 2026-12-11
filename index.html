@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CDS + AFCAT · Passbook Workspace</title>
+<meta name="description" content="Syllabus checklist and progress tracker for CDS and AFCAT, including SSB preparation.">
+<meta name="theme-color" content="#FAF7EC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171D" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Libre+Baskerville:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<div class="spine"></div>
+<div class="container">
+  <header class="nav">
+    <div class="nav-left">
+      <div class="logo-mark mono" aria-hidden="true">CA</div>
+      <div class="title-wrap">
+        <div class="title-row">
+          <h1>CDS + AFCAT Passbook</h1>
+          <span id="nameSlot"></span>
+        </div>
+      </div>
+    </div>
+    <div class="nav-right">
+      <div class="seg" id="pt" role="tablist" aria-label="Exam Stage">
+        <button type="button" data-p="W" class="on">Written <span class="mono" id="cntW"></span></button>
+        <button type="button" data-p="S">SSB <span class="mono" id="cntS"></span></button>
+      </div>
+      <div class="seg" id="mainView" role="tablist" aria-label="Workspace View">
+        <button type="button" data-mv="list" class="on">Checklist</button>
+        <button type="button" data-mv="rev">Revise</button>
+        <button type="button" data-mv="tests">Tests</button>
+        <button type="button" data-mv="log">Log</button>
+        <button type="button" data-mv="stats">Analytics</button>
+        <button type="button" data-mv="guide">Guide</button>
+      </div>
+      <button class="icon-btn" id="themeBtn" type="button" title="Toggle light/dark theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <span id="themeLbl">Dark</span>
+      </button>
+      <button class="icon-btn" id="backupBtn" type="button" title="Export or restore backup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Backup</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3-Metric Summary Strip -->
+  <section class="metrics" aria-label="Progress Summary">
+    <div class="metric">
+      <div class="m-head">
+        <span id="balTitle">Written Progress</span>
+        <span class="mono" id="bp">0%</span>
+      </div>
+      <div class="m-val">
+        <span class="m-big mono" id="bn"></span>
+        <span class="m-sub mono" id="openedLbl"></span>
+      </div>
+      <div class="bar"><span id="bf"></span></div>
+    </div>
+
+    <div class="metric">
+      <div class="m-head">
+        <span>Daily Target</span>
+        <div class="mini-step">
+          <button type="button" id="goalDec" aria-label="Decrease daily target">-</button>
+          <span class="mono" id="goalLbl">5/day</span>
+          <button type="button" id="goalInc" aria-label="Increase daily target">+</button>
+        </div>
+      </div>
+      <div class="m-val">
+        <span class="m-big mono" id="todayVal">0 <small>/ 5 today</small></span>
+        <span class="m-sub mono" id="todayStatus"></span>
+      </div>
+      <div class="bar ok"><span id="todayBar"></span></div>
+    </div>
+
+    <div class="metric">
+      <div class="m-head">
+        <span>Exam Countdown</span>
+        <span class="xd"><input type="date" id="examA" class="date-input mono" aria-label="AFCAT exam date"><input type="date" id="examC" class="date-input mono" aria-label="CDS exam date"></span>
+      </div>
+      <div class="m-val">
+        <span class="m-big mono" id="daysLeft">—</span>
+        <span class="m-sub mono" id="reqPace"></span>
+      </div>
+      <div class="m-sub" id="examHint" style="font-size:11px;color:var(--ink-faint)">Set your target AFCAT / CDS date</div>
+    </div>
+  </section>
+
+  <!-- CHECKLIST VIEW -->
+  <div id="checklistView">
+    <div class="toolbar">
+      <div class="search-row">
+        <div class="search-box">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="q" class="search-input" placeholder="Search subtopics (press / to focus)..." autocomplete="off">
+          <button type="button" id="qClear" class="search-clear" aria-label="Clear search">&times;</button>
+        </div>
+        <select id="ar" class="filter-select wo" aria-label="Arrange by"></select>
+        <select id="so" class="filter-select" aria-label="Sort subtopics">
+          <option value="syl">Syllabus order</option>
+          <option value="un">Unticked first</option>
+          <option value="tk">Ticked first</option>
+          <option value="az">A to Z</option>
+        </select>
+        <div class="seg wo" id="ex">
+          <button type="button" data-e="all" class="on">Both</button>
+          <button type="button" data-e="C">CDS</button>
+          <button type="button" data-e="A">AFCAT</button>
+        </div>
+        <button type="button" class="pill-btn wo" id="otaBtn" title="Exclude CDS Elementary Mathematics (for OTA candidates)">OTA (No Maths)</button>
+        <button type="button" class="pill-btn wo" id="ektBtn" title="Show discontinued EKT sections (discontinued since AFCAT 01/2023)">Legacy EKT</button>
+        <button type="button" class="pill-btn" id="hideTicked">Unticked only</button>
+      </div>
+    </div>
+
+    <nav class="tabs" id="tabs" aria-label="Subjects"></nav>
+
+    <div class="sub-bar">
+      <p class="pnote" id="pn"></p>
+      <div class="bulk-links">
+        <button class="txt-btn" id="ea" type="button">Expand all</button>
+        <button class="txt-btn" id="ca" type="button">Collapse all</button>
+      </div>
+    </div>
+
+    <div id="secs"></div>
+  </div>
+
+  <!-- ANALYTICS VIEW -->
+  <section class="analytics" id="analyticsView" aria-label="Study Analytics">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-lbl">Credited</div><div class="kpi-val mono" id="kDone">0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Remaining</div><div class="kpi-val mono" id="kLeft">0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Last 7 Days</div><div class="kpi-val mono" id="k7d">0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Est. Days at Target</div><div class="kpi-val mono" id="kEst">—</div></div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Subject Completion (%)</h3>
+        <div class="chart-box"><canvas id="subChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Coverage by Weightage (★)</h3>
+        <div class="chart-box"><canvas id="wtChart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="weak-card">
+      <div class="weak-head">Priority Unticked Sections (Highest Weightage First)</div>
+      <div id="weakList"></div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span class="mono" id="sv"></span>
+    <button class="foot-link mono" id="rs" type="button">Reset all ticks</button>
+  </footer>
+  <div class="cf2" id="cf">
+    <span>Clear every ticked subtopic across Written &amp; SSB?</span>
+    <div class="cf2-btns">
+      <button id="cy" type="button">Yes, clear all</button>
+      <button id="cn" type="button">Keep</button>
+    </div>
+  </div>
+</div>
+
+<!-- Backup / Restore Modal -->
+<div class="modal-backdrop" id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
+  <div class="modal">
+    <h3 id="backupTitle">Passbook Backup</h3>
+    <p>Export your ticked progress as a JSON file, print a clean copy, or restore from an earlier backup.</p>
+    <div class="modal-actions">
+      <button class="modal-btn primary" id="exportBtn" type="button">Download JSON Backup</button>
+      <button class="modal-btn" id="importBtn" type="button">Restore from JSON File</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+      <button class="modal-btn" id="printBtn" type="button">Print / Save as PDF</button>
+      <div class="modal-msg mono" id="backupMsg"></div>
+      <button class="modal-close mono" id="closeModal" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Topic Note Modal -->
+<div class="modal-backdrop" id="noteModal" role="dialog" aria-modal="true" aria-labelledby="noteTitle">
+  <div class="modal">
+    <h3 id="noteTitle">Topic Note</h3>
+    <p id="noteSub" class="mono"></p>
+    <textarea id="noteText" rows="4" placeholder="Save a key formula, common mistake, PYQ insight or reference..."></textarea>
+    <div class="modal-actions">
+      <div class="note-btn-row">
+        <button class="modal-btn primary" id="saveNoteBtn" type="button">Save Note</button>
+        <button class="modal-btn danger-outline" id="delNoteBtn" type="button">Delete</button>
+      </div>
+      <button class="modal-close mono" id="closeNoteModal" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast mono" id="xToast" role="status" aria-live="polite"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
