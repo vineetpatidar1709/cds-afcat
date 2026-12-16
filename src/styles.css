@@ -709,7 +709,8 @@ mark { background: var(--warn-soft); color: var(--ink); border-radius: 3px; padd
 
 .xcard-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .xcard-top h3{margin:0}
-.xrow-btns{display:inline-flex;align-items:center;gap:6px;flex:none}
+.xrow-btns{display:inline-flex;align-items:center;gap:6px;flex:none;flex-wrap:wrap}
+.test-filters{justify-content:flex-end}
 .note-preview{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 .xbtn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .xsubhead{font-size:11px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 4px}

@@ -2,10 +2,12 @@ import './styles.css';
 import Chart from 'chart.js/auto';
 import { TABS, META } from './data.js';
 import { initExtras } from './extras.js';
+import { initCbt } from './cbt.js';
 
 (function () {
   var KEY = "cds-afcat-subtopic-passbook-v1";
-  var X = { row: function () { return ""; }, view: function () {}, refresh: function () {} };
+  var X = { row: function () { return ""; }, view: function () {}, cbtView: function () {}, refresh: function () {} };
+  var CBT = {};
   var L = { B: "CDS + AFCAT", C: "CDS only", A: "AFCAT only" };
   var byRG = function (a, b) { return b.r - a.r || a.g - b.g; };
   var V = {
@@ -440,6 +442,7 @@ import { initExtras } from './extras.js';
     $("analyticsView").classList.toggle("show", mv === "stats");
     if (mv === "stats") renderAnalytics();
     X.view(mv);
+    X.cbtView(mv);
   }
 
   $("mainView").addEventListener("click", function (e) {
@@ -702,7 +705,9 @@ import { initExtras } from './extras.js';
   bal();
   tabs();
   fresh();
-  initExtras({ get st() { return st; }, save: save, bal: bal, fresh: fresh, TABS: TABS, X: X, $: $, esc: esc, pad: pad, Chart: Chart });
+  var api = { get st() { return st; }, save: save, bal: bal, fresh: fresh, TABS: TABS, X: X, CBT: CBT, $: $, esc: esc, pad: pad, Chart: Chart };
+  initCbt(api);
+  initExtras(api);
 })();
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {

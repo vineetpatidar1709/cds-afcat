@@ -1,4 +1,4 @@
-const CACHE = "passbook-v4";
+const CACHE = "passbook-v6";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icon.svg"])));

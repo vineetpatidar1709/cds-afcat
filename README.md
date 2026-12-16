@@ -8,6 +8,16 @@ Checklist with CDS / AFCAT / both filter, weightage and sequence views, search; 
 per-topic confidence (red/amber/green), 3-7-21 day revision cycle and notes; Revise view; mock test log with trend chart;
 study timer, day streak, SSB practice counters, running log; analytics; JSON backup and restore; offline PWA.
 
+## Tests & CBT (integrated)
+Inside **Tests**, you can either run a timed CBT mock from a question-paper PDF or log offline/OMR tests using the negative-marking calculator or manual score entry. The PDF is read on-device (`pdf.js` is bundled, nothing is uploaded).
+- Detects numbered questions, options (A-D, a-d or 1-4), sections and an answer key. Numerical-answer questions are supported.
+- Review screen: edit questions or answers, paste a key (`1-A 2-C`), add a key PDF, choose AFCAT or CDS marking, set minutes.
+- PDF pages + answer sheet mode for scanned PDFs or questions with diagrams.
+- Exam screen: countdown timer with auto-submit, section tabs, question palette, mark for review, A-E and arrow keys.
+- Result: score, accuracy, section-wise table, answer review. Scores log directly into **Tests** history and performance trends, with one-click **Retake** and **Review** links.
+- My saved papers (retake without re-uploading) and Save and exit / Resume live right inside **Tests** (stored in this browser only, not in the JSON backup).
+- Code: `src/cbt.js`, `src/cbt.css`, `src/extras.js`. Bumped the service worker cache to `passbook-v6`.
+
 ## Run
     npm install
     npm run dev        # local dev server

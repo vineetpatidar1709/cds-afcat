@@ -1,6 +1,6 @@
 export function initExtras(A) {
   var $ = A.$, esc = A.esc, pad = A.pad, DAY = 864e5, SCH = [3, 7, 21];
-  var view = null, tc = null, idx = {}, testFilter = "all", testSubFilter = "all", testMode = "calc", timerMode = "sw", delConfirm = null, activeNoteId = null;
+  var view = null, tc = null, idx = {}, testFilter = "all", testSubFilter = "all", testSourceFilter = "all", testMode = "cbt", timerMode = "sw", delConfirm = null, activeNoteId = null;
   var toastTimer = null;
 
   var KINDS = ["PPDT", "TAT", "WAT", "SRT", "GD", "Interview", "OIR", "GPE", "Lecturette", "CPSS"];
@@ -236,7 +236,16 @@ export function initExtras(A) {
     var T = S().tests.slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
     if (testFilter !== "all") T = T.filter(function (t) { return t.e === testFilter; });
     if (testSubFilter !== "all") T = T.filter(function (t) { return testSubject(t) === testSubFilter; });
+    if (testSourceFilter === "cbt") T = T.filter(function (t) { return !!t.cbt; });
+    else if (testSourceFilter === "logged") T = T.filter(function (t) { return !t.cbt; });
     return T;
+  }
+
+  function fmtDur(sec) {
+    if (!(sec > 0)) return "";
+    if (sec < 60) return sec + "s";
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + "m" + (s ? " " + s + "s" : "");
   }
 
   function testView() {
@@ -244,6 +253,11 @@ export function initExtras(A) {
     function p(t) { return Math.round(t.s / t.m * 1000) / 10; }
     var last = T.slice(-5), avg = last.length ? Math.round(last.reduce(function (a, t) { return a + p(t); }, 0) / last.length * 10) / 10 : "—";
     var best = T.length ? Math.max.apply(null, T.map(p)) : "—";
+    var cbtCount = T.filter(function (t) { return !!t.cbt; }).length;
+    var ses = A.CBT && A.CBT.getSession ? A.CBT.getSession() : null;
+    var lib = A.CBT && A.CBT.getLib ? A.CBT.getLib() : [];
+    var busy = A.CBT && A.CBT.getBusy ? A.CBT.getBusy() : { busyMsg: "", errMsg: "" };
+
     var paperOpts = Object.keys(PAPERS).map(function (k) {
       return '<option value="' + k + '">' + PAPERS[k].label + '</option>';
     }).join("");
@@ -255,50 +269,99 @@ export function initExtras(A) {
         return '<option value="' + sub + '"' + (testSubFilter === sub ? " selected" : "") + '>' + sub + '</option>';
       }).join("");
 
-    return '<div class="xcard">' +
-      '<div class="xcard-top"><h3>Log a mock test</h3>' +
-      '<div class="seg"><button type="button" data-a="tMode" data-v="calc" class="' + (testMode === "calc" ? "on" : "") + '">Calculator</button>' +
-      '<button type="button" data-a="tMode" data-v="manual" class="' + (testMode === "manual" ? "on" : "") + '">Manual</button></div></div>' +
-      '<div class="xf"><input id="tN" placeholder="Test name (e.g. English Sectional #1)"><input id="tD" type="date" value="' + today() + '"></div>' +
-      (testMode === "calc"
-        ? '<div class="xf"><select id="tPaper">' + paperOpts + '</select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select></div>' +
-          '<div class="xf"><input id="tQ" type="number" min="1" value="100" readonly placeholder="Total Qs" title="Total questions"><input id="tC" type="number" min="0" placeholder="Correct Qs"><input id="tWr" type="number" min="0" placeholder="Wrong Qs"></div>' +
-          '<div class="xm mono" id="tCalcPreview">Enter Correct & Wrong answers to auto-calculate negative marking.</div>'
-        : '<div class="xf"><select id="tE"><option>CDS</option><option>AFCAT</option></select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select><input id="tS" type="number" step="any" placeholder="Score"><input id="tM" type="number" value="100" placeholder="Max"></div>') +
+    var sesHtml = ses ? (
+      '<div class="xcard cbt-resume">' +
+      '<div class="xcard-top"><h3>Test in progress</h3><span class="cbt-pill ok mono">CBT active</span></div>' +
+      '<div class="xr" style="border-top:0;padding-bottom:0"><div>' + esc(ses.title) +
+      '<small class="mono">' + ses.count + ' questions · time left <span id="cbtSessionLeft">' + esc(ses.leftTxt) + '</span></small></div>' +
+      '<span class="xrow-btns"><button type="button" class="xbtn" data-a="cbtResume">Resume</button>' +
+      '<button type="button" class="xbtn ghost" data-a="cbtDiscard">Discard</button></span></div></div>'
+    ) : "";
+
+    var cbtBody = '<p class="xm" style="margin:0 0 10px">Upload a question-paper PDF to take a timed CBT mock on this device. Scores, accuracy and weak sections log directly into your History &amp; Trends below.</p>' +
+      '<label class="cbt-drop" id="cbtDrop"><input type="file" id="cbtFile" accept="application/pdf,.pdf" hidden><b>Choose a PDF or drop it here</b><span class="mono">Text-based PDFs auto-parse questions &amp; key · scanned PDFs use page mode</span></label>' +
+      (busy.busyMsg ? '<div class="cbt-note" id="cbtBusyMsg">' + esc(busy.busyMsg) + '</div>' : '') +
+      (busy.errMsg ? '<div class="cbt-note bad">' + esc(busy.errMsg) + '</div>' : '') +
+      '<div class="xf" style="margin:10px 0 0"><button type="button" class="xbtn ghost" data-a="cbtSample">Try a sample test</button></div>' +
+      '<div class="xsubhead mono" style="margin-top:14px">My saved papers' + (lib.length ? ' (' + lib.length + ')' : '') + '</div>' +
+      (lib.length ? lib.slice().reverse().map(function (paper) {
+        var ask = delConfirm === "paper:" + paper.id;
+        return '<div class="xr"><div>' + esc(paper.title) + '<small class="mono">' + esc(paper.exam) + ' · ' + esc(paper.sub) + ' · ' + paper.qs.length + ' Qs · ' + paper.cfg.minutes + ' min' + (paper.paperMode ? ' · PDF pages' : '') + '</small></div>' +
+          '<span class="xrow-btns"><button type="button" class="xbtn" data-a="cbtLibStart" data-v="' + paper.id + '">Start</button>' +
+          (ask
+            ? '<button type="button" class="xbtn danger" data-a="cbtLibDel" data-v="' + paper.id + '">Confirm</button><button type="button" class="xbtn ghost" data-a="delCancel">Keep</button>'
+            : '<button type="button" class="xbtn ghost" data-a="delAsk" data-v="paper:' + paper.id + '">Delete</button>') +
+          '</span></div>';
+      }).join("") : '<p class="xm">Papers you save during CBT setup appear here for one-click retakes without re-uploading.</p>');
+
+    var calcBody = '<div class="xf"><input id="tN" placeholder="Test name (e.g. English Sectional #1)"><input id="tD" type="date" value="' + today() + '"></div>' +
+      '<div class="xf"><select id="tPaper">' + paperOpts + '</select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select></div>' +
+      '<div class="xf"><input id="tQ" type="number" min="1" value="100" readonly placeholder="Total Qs" title="Total questions"><input id="tC" type="number" min="0" placeholder="Correct Qs"><input id="tWr" type="number" min="0" placeholder="Wrong Qs"></div>' +
+      '<div class="xm mono" id="tCalcPreview">Enter Correct &amp; Wrong answers to auto-calculate negative marking.</div>' +
       '<div class="xf" style="margin-top:8px"><input id="tW" placeholder="Weak areas / remarks (optional)"></div>' +
-      '<button type="button" class="xbtn" data-a="addTest">Add test</button></div>' +
+      '<button type="button" class="xbtn" data-a="addTest">Add test</button>';
+
+    var manualBody = '<div class="xf"><input id="tN" placeholder="Test name (e.g. CDS Full Mock #2)"><input id="tD" type="date" value="' + today() + '"></div>' +
+      '<div class="xf"><select id="tE"><option>CDS</option><option>AFCAT</option></select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select><input id="tS" type="number" step="any" placeholder="Score"><input id="tM" type="number" value="100" placeholder="Max"></div>' +
+      '<div class="xf" style="margin-top:8px"><input id="tW" placeholder="Weak areas / remarks (optional)"></div>' +
+      '<button type="button" class="xbtn" data-a="addTest">Add test</button>';
+
+    return sesHtml +
+      '<div class="xcard">' +
+      '<div class="xcard-top"><h3>Take or log a mock test</h3>' +
+      '<div class="seg">' +
+      '<button type="button" data-a="tMode" data-v="cbt" class="' + (testMode === "cbt" ? "on" : "") + '">CBT (PDF)' + (lib.length ? ' · ' + lib.length : '') + '</button>' +
+      '<button type="button" data-a="tMode" data-v="calc" class="' + (testMode === "calc" ? "on" : "") + '">Calculator</button>' +
+      '<button type="button" data-a="tMode" data-v="manual" class="' + (testMode === "manual" ? "on" : "") + '">Manual</button>' +
+      '</div></div>' +
+      (testMode === "cbt" ? cbtBody : testMode === "calc" ? calcBody : manualBody) +
+      '</div>' +
 
       '<div class="xcard">' +
       '<div class="xcard-top"><h3>Performance Trend</h3>' +
-      '<div class="xrow-btns">' +
+      '<div class="xrow-btns test-filters">' +
       '<select id="tSubFilter" class="filter-select" style="height:30px;font-size:12px" aria-label="Filter by subject">' + subFilterOpts + '</select>' +
+      '<div class="seg">' +
+      '<button type="button" data-a="tSrc" data-v="all" class="' + (testSourceFilter === "all" ? "on" : "") + '">All</button>' +
+      '<button type="button" data-a="tSrc" data-v="cbt" class="' + (testSourceFilter === "cbt" ? "on" : "") + '">CBT</button>' +
+      '<button type="button" data-a="tSrc" data-v="logged" class="' + (testSourceFilter === "logged" ? "on" : "") + '">Logged</button>' +
+      '</div>' +
       '<div class="seg">' +
       '<button type="button" data-a="tFilt" data-v="all" class="' + (testFilter === "all" ? "on" : "") + '">All</button>' +
       '<button type="button" data-a="tFilt" data-v="CDS" class="' + (testFilter === "CDS" ? "on" : "") + '">CDS</button>' +
       '<button type="button" data-a="tFilt" data-v="AFCAT" class="' + (testFilter === "AFCAT" ? "on" : "") + '">AFCAT</button>' +
       '</div></div></div>' +
-      '<div class="xkpi"><div>Tests<b>' + T.length + '</b></div><div>Avg last 5<b>' + avg + (T.length ? "%" : "") + '</b></div><div>Best<b>' + best + (T.length ? "%" : "") + '</b></div></div>' +
+      '<div class="xkpi"><div>Tests<b>' + T.length + '</b></div><div>Avg last 5<b>' + avg + (T.length ? "%" : "") + '</b></div><div>Best<b>' + best + (T.length ? "%" : "") + '</b></div><div>CBT runs<b>' + cbtCount + '</b></div></div>' +
       '<div style="height:200px;position:relative;margin-top:12px"><canvas id="tChart"></canvas></div></div>' +
+
+      '<div class="xcard"><h3>History <span class="mono">' + T.length + '</span></h3>' + (T.length ? T.slice().reverse().map(function (t) {
+        var pct = p(t), sub = testSubject(t);
+        var minPct = t.minPct || (t.p && PAPERS[t.p] && PAPERS[t.p].minPct) || 0;
+        var minTag = minPct ? (pct >= minPct ? ' · <span class="ok-txt">≥20%</span>' : ' · <span class="err-txt">&lt;20%</span>') : '';
+        var qsTag = (t.c != null) ? (' · ' + t.c + '✓ ' + (t.wr || 0) + '✗') : '';
+        var accTag = (t.acc != null) ? (' · ' + t.acc + '% acc') : '';
+        var durTag = t.dur ? (' · ' + fmtDur(t.dur)) : '';
+        var cbtBadge = t.cbt ? ' <span class="cbt-pill ok mono">CBT</span>' : '';
+        var canRev = A.CBT && A.CBT.canReview && A.CBT.canReview(t.id);
+        var canRetake = t.cbtId && A.CBT && A.CBT.hasPaper && A.CBT.hasPaper(t.cbtId);
+        var isDel = delConfirm === "test:" + t.id;
+        return '<div class="xr"><div>' + esc(t.n || "Mock test") + ' · ' + esc(t.e) + ' · ' + esc(sub) + cbtBadge +
+          '<small class="mono">' + t.d + ' · ' + t.s + '/' + t.m + ' (' + pct + '%)' + qsTag + accTag + durTag + minTag + (t.w ? ' · weak: ' + esc(t.w) : '') + '</small></div>' +
+          '<span class="xrow-btns">' +
+          (canRev ? '<button type="button" class="xbtn ghost" data-a="cbtReview">Review</button>' : '') +
+          (canRetake ? '<button type="button" class="xbtn ghost" data-a="cbtLibStart" data-v="' + esc(t.cbtId) + '">Retake</button>' : '') +
+          (isDel
+            ? '<button type="button" class="xbtn danger" data-a="delTestConfirm" data-v="' + t.id + '">Confirm</button><button type="button" class="xbtn ghost" data-a="delCancel">Keep</button>'
+            : '<button type="button" class="xbtn ghost" data-a="delAsk" data-v="test:' + t.id + '">Delete</button>') +
+          '</span></div>';
+      }).join("") : '<p class="xm">No tests matching this filter.</p>') + '</div>' +
 
       '<div class="xcard"><h3>Cutoff Benchmarks (Reference)</h3>' +
       '<div class="bench-grid mono">' +
       '<div><b>CDS Written</b><span>IMA ~124/300 · INA ~109/300 · AFA ~133/300 · OTA(M) ~80/200 · OTA(W) ~98/200</span></div>' +
       '<div><b>CDS Rule</b><span>Min 20% required in EACH paper · 1/3rd negative mark</span></div>' +
       '<div><b>AFCAT Written</b><span>Normalized cutoff typically 110–155 / 300 · +3 / −1 marking</span></div>' +
-      '</div></div>' +
-
-      '<div class="xcard"><h3>History</h3>' + (T.length ? T.slice().reverse().map(function (t) {
-        var pct = p(t), sub = testSubject(t);
-        var minTag = (t.p && PAPERS[t.p] && PAPERS[t.p].minPct) ? (pct >= 20 ? ' · <span class="ok-txt">≥20%</span>' : ' · <span class="err-txt">&lt;20%</span>') : '';
-        var qsTag = (t.c != null) ? (' · ' + t.c + '✓ ' + (t.wr || 0) + '✗') : '';
-        var isDel = delConfirm === "test:" + t.id;
-        return '<div class="xr"><div>' + esc(t.n || "Mock test") + ' · ' + esc(t.e) + ' · ' + esc(sub) +
-          '<small class="mono">' + t.d + ' · ' + t.s + '/' + t.m + ' (' + pct + '%)' + qsTag + minTag + (t.w ? ' · weak: ' + esc(t.w) : '') + '</small></div>' +
-          (isDel
-            ? '<span class="xrow-btns"><button type="button" class="xbtn danger" data-a="delTestConfirm" data-v="' + t.id + '">Confirm</button><button type="button" class="xbtn ghost" data-a="delCancel">Keep</button></span>'
-            : '<button type="button" class="xbtn ghost" data-a="delAsk" data-v="test:' + t.id + '">Delete</button>') +
-          '</div>';
-      }).join("") : '<p class="xm">No tests matching this filter.</p>') + '</div>';
+      '</div></div>';
   }
 
   function testChart() {
@@ -315,7 +378,21 @@ export function initExtras(A) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: function (items) {
+                var t = items.length ? T[items[0].dataIndex] : null;
+                return t ? (t.n || "Mock test") + (t.cbt ? " [CBT]" : "") : "";
+              },
+              label: function (ctx) {
+                var t = T[ctx.dataIndex];
+                return t ? t.s + "/" + t.m + " (" + ctx.parsed.y + "%)" : ctx.parsed.y + "%";
+              }
+            }
+          }
+        },
         scales: { y: { min: 0, max: 100, ticks: { color: soft }, grid: { color: bd } }, x: { ticks: { color: soft }, grid: { display: false } } }
       }
     });
@@ -470,8 +547,14 @@ export function initExtras(A) {
       '</div></div>';
   }
 
+  function syncVisibility() {
+    var hideForCbt = view === "tests" && A.CBT && A.CBT.isSubView && A.CBT.isSubView();
+    el.classList.toggle("show", !!view && !hideForCbt);
+    return !!view && !hideForCbt;
+  }
+
   function render() {
-    if (!view) return;
+    if (!syncVisibility()) return;
     $("xv").innerHTML = view == "rev" ? revView() : view == "tests" ? testView() : view == "guide" ? guideView() : logView();
     if (view == "tests") testChart();
   }
@@ -485,8 +568,24 @@ export function initExtras(A) {
     if (e.target.id === "tC" || e.target.id === "tWr" || e.target.id === "tQ") updateCalcPreview();
   });
   el.addEventListener("change", function (e) {
-    if (e.target.id === "tPaper") syncPaperDefaults();
+    if (e.target.id === "cbtFile") {
+      var f = e.target.files && e.target.files[0];
+      if (f && A.CBT && A.CBT.openPdf) A.CBT.openPdf(f);
+      e.target.value = "";
+    } else if (e.target.id === "tPaper") syncPaperDefaults();
     else if (e.target.id === "tSubFilter") { testSubFilter = e.target.value; render(); }
+  });
+  var dropZone = function (ev) { return ev.target.closest && ev.target.closest("#cbtDrop"); };
+  el.addEventListener("dragover", function (e) { var dz = dropZone(e); if (dz) { e.preventDefault(); dz.classList.add("over"); } });
+  el.addEventListener("dragleave", function (e) { var dz = dropZone(e); if (dz) dz.classList.remove("over"); });
+  el.addEventListener("drop", function (e) {
+    var dz = dropZone(e);
+    if (dz) {
+      e.preventDefault();
+      dz.classList.remove("over");
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f && A.CBT && A.CBT.openPdf) A.CBT.openPdf(f);
+    }
   });
 
   el.addEventListener("click", function (e) {
@@ -510,6 +609,27 @@ export function initExtras(A) {
       testMode = v;
     } else if (a == "tFilt") {
       testFilter = v;
+    } else if (a == "tSrc") {
+      testSourceFilter = v;
+    } else if (a == "cbtSample") {
+      if (A.CBT) A.CBT.startSample();
+      return;
+    } else if (a == "cbtResume") {
+      if (A.CBT) A.CBT.resume();
+      return;
+    } else if (a == "cbtDiscard") {
+      if (A.CBT) A.CBT.discard();
+      return;
+    } else if (a == "cbtLibStart") {
+      if (A.CBT) A.CBT.libStart(v);
+      return;
+    } else if (a == "cbtLibDel") {
+      delConfirm = null;
+      if (A.CBT) A.CBT.libDel(v);
+      return;
+    } else if (a == "cbtReview") {
+      if (A.CBT) A.CBT.openReview();
+      return;
     } else if (a == "addTest") {
       var name = $("tN").value.trim(), date = $("tD").value || today(), weak = $("tW").value.trim();
       var subTag = $("tSubTag") ? $("tSubTag").value : "Full";
@@ -602,12 +722,16 @@ export function initExtras(A) {
       }
     }
     if (t) t.textContent = tmrTxt();
+    var sl = $("cbtSessionLeft");
+    if (sl && A.CBT && A.CBT.getSession) {
+      var curSes = A.CBT.getSession();
+      if (curSes) sl.textContent = curSes.leftTxt;
+    }
   }, 1000);
 
   A.X.view = function (mv) {
     view = { rev: 1, tests: 1, log: 1, guide: 1 }[mv] ? mv : null;
-    el.classList.toggle("show", !!view);
-    if (view) render();
+    render();
   };
-  A.X.refresh = function () { if (view) render(); };
+  A.X.refresh = function () { render(); };
 }
