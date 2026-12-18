@@ -111,7 +111,7 @@ const PRESETS = {
   cds_sec: { label: 'CDS Sectional · +1 / −⅓', exam: 'CDS', plus: 1, minus: 1 / 3, minPct: 0 },
   custom: { label: 'Custom marking', exam: null, plus: null, minus: null, minPct: 0 },
 };
-const SUBS = ['Full', 'English', 'GK', 'Maths', 'Reasoning', 'Defence', 'Other'];
+const SUBS = ['Full', 'Sectional'];
 
 export function initCbt(A) {
   const $ = A.$, esc = A.esc;
@@ -177,7 +177,7 @@ export function initCbt(A) {
       '<div class="xf" style="margin-top:10px"><input data-cfg="title" value="' + esc(T.title) + '" aria-label="Test name" placeholder="Test name"></div>' +
       '<div class="xf"><select data-cfg="preset" aria-label="Marking scheme">' + Object.keys(PRESETS).map((k) => '<option value="' + k + '"' + (T.preset === k ? ' selected' : '') + '>' + PRESETS[k].label + '</option>').join('') + '</select>' +
       '<select data-cfg="exam" aria-label="Exam"><option' + (T.exam === 'AFCAT' ? ' selected' : '') + '>AFCAT</option><option' + (T.exam === 'CDS' ? ' selected' : '') + '>CDS</option></select>' +
-      '<select data-cfg="sub" aria-label="Subject">' + SUBS.map((s) => '<option' + (T.sub === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
+      '<select data-cfg="sub" aria-label="Test type">' + SUBS.map((s) => '<option' + ((T.sub === 'Full' ? 'Full' : 'Sectional') === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
       '<div class="xf"><label class="cbt-f">Minutes<input id="cbtMinutes" data-cfg="minutes" type="number" min="1" max="600" value="' + c.minutes + '"></label>' +
       '<label class="cbt-f">Marks per correct<input data-cfg="plus" type="number" step="any" min="0" value="' + (Math.round(c.plus * 1000) / 1000) + '"></label>' +
       '<label class="cbt-f">Marks lost per wrong<input data-cfg="minus" type="number" step="any" min="0" value="' + (Math.round(c.minus * 1000) / 1000) + '"></label></div>' +
@@ -524,9 +524,8 @@ export function initCbt(A) {
       T.preset = t.value; const p = PRESETS[t.value];
       if (p.exam) {
         T.exam = p.exam; T.cfg.plus = p.plus; T.cfg.minus = p.minus;
-        if (t.value === 'cds_math') T.sub = 'Maths';
-        else if (t.value === 'cds_eng' && T.sub !== 'English' && T.sub !== 'GK') T.sub = 'English';
-        else if (t.value === 'afcat' && T.sub === 'Maths') T.sub = 'Full';
+        if (t.value === 'cds_sec') T.sub = 'Sectional';
+        else if (t.value === 'afcat') T.sub = 'Full';
       }
       render();
     } else if (c === 'exam') T.exam = t.value;
@@ -601,6 +600,7 @@ export function initCbt(A) {
     libStart: async (id) => {
       const p = lib.find((x) => x.id === id); if (!p) return false;
       T = JSON.parse(JSON.stringify(p)); T.keyFound = false; T.cfg.save = true; if (T.cfg.log == null) T.cfg.log = true;
+      T.sub = T.sub === 'Full' ? 'Full' : 'Sectional';
       minutesTouched = true; paperAnsCache = {};
       T.qs.forEach((q) => { if (q.ans) paperAnsCache[q.n] = q.ans; });
       pdfDoc = null; T.pdfBuf = null;
