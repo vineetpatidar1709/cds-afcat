@@ -279,7 +279,7 @@ export function initExtras(A) {
     ) : "";
 
     var cbtBody = '<p class="xm" style="margin:0 0 10px">Upload a question-paper PDF to take a timed CBT mock on this device. Scores, accuracy and weak sections log directly into your History &amp; Trends below.</p>' +
-      '<label class="cbt-drop" id="cbtDrop"><input type="file" id="cbtFile" accept="application/pdf,.pdf" hidden><b>Choose a PDF or drop it here</b><span class="mono">Text-based PDFs auto-parse questions &amp; key · scanned PDFs use page mode</span></label>' +
+      '<label class="cbt-drop" id="cbtDrop"><input type="file" id="cbtFile" accept="application/pdf,.pdf" hidden><b>Choose a PDF or drop it here</b><span class="mono">Opens PDF pages beside an interactive answer sheet</span></label>' +
       (busy.busyMsg ? '<div class="cbt-note" id="cbtBusyMsg">' + esc(busy.busyMsg) + '</div>' : '') +
       (busy.errMsg ? '<div class="cbt-note bad">' + esc(busy.errMsg) + '</div>' : '') +
       '<div class="xf" style="margin:10px 0 0"><button type="button" class="xbtn ghost" data-a="cbtSample">Try a sample test</button></div>' +
