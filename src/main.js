@@ -9,20 +9,31 @@ import { initCbt } from './cbt.js';
   var X = { row: function () { return ""; }, view: function () {}, cbtView: function () {}, refresh: function () {} };
   var CBT = {};
   var L = { B: "CDS + AFCAT", C: "CDS only", A: "AFCAT only" };
-  var byRG = function (a, b) { return b.r - a.r || a.g - b.g; };
+  // Weightage stars depend on the exam filter: CDS stars, AFCAT stars, or the blended value.
+  // In the Deadline-first view each phase uses its own exam's stars.
+  function R(s) {
+    if (ex == "C") return s.rC;
+    if (ex == "A") return s.rA;
+    if (view == "ddl") return s.tag == "C" ? s.rC : s.rA;
+    return s.r;
+  }
+  function starTitle() {
+    return "Weightage stars for " + (ex == "C" ? "CDS" : ex == "A" ? "AFCAT" : view == "ddl" ? "AFCAT (Phase 1) or CDS (Phase 2)" : "CDS + AFCAT combined");
+  }
+  var byRG = function (a, b) { return R(b) - R(a) || a.g - b.g; };
   var V = {
     sub: { n: "By subject", d: "One tab per paper. Easiest to track against the syllabus." },
     wt: {
       n: "By weightage", d: "Most marks per hour first. Good when time is short.", s: byRG,
       g: [
-        ["Very high yield (★5)", function (s) { return s.r == 5; }],
-        ["High yield (★4)", function (s) { return s.r == 4; }],
-        ["Medium and lower (★1–3)", function (s) { return s.r < 4; }]
+        ["Very high yield (★5)", function (s) { return R(s) == 5; }],
+        ["High yield (★4)", function (s) { return R(s) == 4; }],
+        ["Medium and lower (★1–3)", function (s) { return R(s) < 4; }]
       ]
     },
     seq: {
       n: "Learning sequence", d: "Foundation, then core practice, then current affairs and polish.",
-      s: function (a, b) { return b.r - a.r; },
+      s: function (a, b) { return R(b) - R(a); },
       g: [
         ["Stage 1 · Foundation", function (s) { return s.g == 1; }],
         ["Stage 2 · Core practice", function (s) { return s.g == 2; }],
@@ -38,8 +49,8 @@ import { initCbt } from './cbt.js';
       ]
     },
     ddl: {
-      n: "Deadline-first", d: "AFCAT 01/2027 (31 Jan) comes before CDS I 2027 (11 Apr), so cover AFCAT core first, then CDS-only maths.",
-      s: function (a, b) { return a.g - b.g || b.r - a.r; },
+      n: "Deadline-first", d: "AFCAT 01/2027 (31 Jan) comes before CDS I 2027 (11 Apr), so cover AFCAT core first, then CDS-only maths. Stars follow AFCAT in Phase 1 and CDS in Phase 2.",
+      s: function (a, b) { return a.g - b.g || R(b) - R(a); },
       g: [
         ["Phase 1 · AFCAT core (includes shared topics)", function (s) { return s.tag != "C"; }],
         ["Phase 2 · CDS-only maths and extras", function (s) { return s.tag == "C"; }]
@@ -51,9 +62,9 @@ import { initCbt } from './cbt.js';
     t.secs = t.s.map(function (s, si) {
       var m = META[t.id + si] || [3, 3];
       return {
-        id: t.id + si, tabId: t.id, name: s[0], tag: s[1], sub: t.label, r: m[0], g: m[1],
+        id: t.id + si, tabId: t.id, name: s[0], tag: s[1], sub: t.label, r: m[0], g: m[1], rC: m[2] == null ? m[0] : m[2], rA: m[3] == null ? m[0] : m[3],
         items: s[2].split("|").map(function (x, i) {
-          return { id: t.id + si + "-" + i, t: x, n: i };
+          return { id: t.id + si + "-" + i, t: x, n: i, hy: (s[3] || []).indexOf(i) > -1 };
         })
       };
     });
@@ -271,7 +282,7 @@ import { initCbt } from './cbt.js';
       '<button type="button" class="sh" data-tg="' + s.id + '">' +
       '<span class="st"><span class="st-title">' + highlight(s.name, qTrim) + '</span>' +
       '<span class="tg"><span class="tag ' + s.tag + '">' + L[s.tag] + '</span>' +
-      '<span class="mt mono">' + (view == "sub" ? "" : s.sub + " · ") + "★".repeat(s.r) + " · Stage " + s.g + '</span></span></span>' +
+      '<span class="mt mono" title="' + starTitle() + '">' + (view == "sub" ? "" : s.sub + " · ") + "★".repeat(R(s)) + " · Stage " + s.g + '</span></span></span>' +
       '<span class="sm"><span class="sec-bar"><span style="width:' + sp + '%"></span></span>' +
       '<span class="sf' + (c[0] == c[1] ? " full" : "") + ' mono">' + c[0] + "/" + c[1] + '</span>' +
       '<span class="cv"></span></span></button>' +
@@ -284,7 +295,7 @@ import { initCbt } from './cbt.js';
         return '<label class="row"><input type="checkbox" class="chk" data-i="' + i.id + '"' + (st.c[i.id] ? " checked" : "") + '>' +
           '<span class="box">' + CK + '</span>' +
           '<span class="rn mono">' + pad(i.n + 1) + '</span>' +
-          '<span class="rm"><span class="rt">' + highlight(i.t, qTrim) + '</span>' +
+          '<span class="rm"><span class="rt">' + highlight(i.t, qTrim) + (i.hy ? ' <span class="hy mono" title="High-yield topic in your weightage PDFs">HY</span>' : "") + '</span>' +
           '<span class="rd mono">' + (st.d[i.id] ? "Credited " + fd(st.d[i.id]) : "") + '</span></span>' + X.row(i.id) + '</label>';
       }).join("") +
       '</div></div>';
@@ -346,14 +357,14 @@ import { initCbt } from './cbt.js';
       var c = cnt([s]);
       return c[0] < c[1];
     }).sort(function (x, y) {
-      return y.r - x.r || (cnt([x])[0] / cnt([x])[1]) - (cnt([y])[0] / cnt([y])[1]);
+      return R(y) - R(x) || (cnt([x])[0] / cnt([x])[1]) - (cnt([y])[0] / cnt([y])[1]);
     }).slice(0, 6);
 
     $("weakList").innerHTML = weak.length ? weak.map(function (s) {
       var c = cnt([s]);
       var p = Math.round(c[0] / c[1] * 100);
       return '<button type="button" class="weak-row" data-jump-tab="' + s.tabId + '" data-jump-sec="' + s.id + '">' +
-        '<div><div class="weak-name">' + esc(s.name) + '</div><div class="weak-meta mono">' + s.sub + ' · ★' + s.r + ' · Stage ' + s.g + '</div></div>' +
+        '<div><div class="weak-name">' + esc(s.name) + '</div><div class="weak-meta mono">' + s.sub + ' · ★' + R(s) + ' · Stage ' + s.g + '</div></div>' +
         '<div class="weak-right mono"><span style="font-size:12px;color:var(--ink-soft)">' + c[0] + '/' + c[1] + '</span><span style="font-size:12px;font-weight:600;color:var(--accent)">' + p + '%</span></div>' +
         '</button>';
     }).join("") : '<p class="pnote" style="padding:14px">Every section is 100% cleared.</p>';
@@ -396,7 +407,7 @@ import { initCbt } from './cbt.js';
     });
 
     var wtBuckets = [5, 4, 3, 2].map(function (r) {
-      var list = allSecs().filter(function (s) { return r === 2 ? s.r <= 2 : s.r === r; });
+      var list = allSecs().filter(function (s) { return r === 2 ? R(s) <= 2 : R(s) === r; });
       var c = cnt(list);
       return c[1] ? Math.round(c[0] / c[1] * 100) : 0;
     });

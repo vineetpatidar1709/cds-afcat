@@ -18,6 +18,11 @@ Inside **Tests**, you can either run a timed CBT mock from a question-paper PDF 
 - My saved papers (retake without re-uploading) and Save and exit / Resume live right inside **Tests** (stored in this browser only, not in the JSON backup).
 - Code: `src/cbt.js`, `src/cbt.css`, `src/extras.js`. Bumped the service worker cache to `passbook-v6`.
 
+## Weightage (v7)
+- Stars are per exam and follow the CDS / AFCAT / both filter.
+- An **HY** badge marks high-yield topics.
+- Service worker cache is `passbook-v7`.
+
 ## Run
     npm install
     npm run dev        # local dev server
