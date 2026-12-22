@@ -531,6 +531,12 @@ button, input, select { font: inherit; color: inherit; }
 }
 .rt { font-size: 13.5px; color: var(--ink); }
 .chk:checked ~ .rm .rt { color: var(--ink-faint); text-decoration: line-through; }
+.hy {
+  display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px;
+  font-size: 9.5px; font-weight: 600; letter-spacing: .04em; vertical-align: 1px;
+  color: var(--accent); background: var(--accent-soft); text-decoration: none;
+}
+.chk:checked ~ .rm .hy { opacity: .45; }
 .rd { font-size: 11px; color: var(--ok); white-space: nowrap; }
 .rd:empty { display: none; }
 mark { background: var(--warn-soft); color: var(--ink); border-radius: 3px; padding: 0 2px; }
