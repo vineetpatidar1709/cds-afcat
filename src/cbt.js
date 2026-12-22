@@ -1,8 +1,13 @@
 import './cbt.css';
 
-/* ================= PDF answer-key & text helpers ================= */
+/* ================= PDF → questions parser ================= */
 const LETTERS = 'ABCDE';
+const HEAD = /^(?:(?:section|part)\s*[-:]?\s*[A-Za-z0-9]{1,4}\b.{0,40}|(?:physics|chemistry|mathematics|maths|math|biology|botany|zoology|english(?: language)?|logical reasoning|reasoning|general (?:knowledge|awareness|science)|quantitative aptitude|numerical ability|current affairs|computer science|aptitude|verbal ability|reasoning and military aptitude)(?:\s*[-:–(]?\s*(?:section\s*)?[A-Za-z0-9]{0,3}\)?)?)\s*$/i;
+const KEYHEAD = /^\s*(?:final\s+)?(?:answer\s*keys?|answers?|ans\.?\s*keys?|correct\s+answers?)\b.{0,40}$/i;
+const QSTART = /^\s*(?:Q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.):\-]\s*(.*)$/i;
 const PAIR = /(?:^|[\s,;(\[])(?:Q(?:uestion)?\.?\s*)?(\d{1,3})\s*[.)\-–:=]*\s*\(?([A-Ea-e]|-?\d+(?:\.\d+)?)\)?(?=[\s,;.\])]|$)/g;
+const INL = /(?:^|\s)(?:ans(?:wer)?|correct\s*(?:option|answer|choice)?)\s*[:\-=]\s*\(?([A-Ea-e]|-?\d+(?:\.\d+)?)\)?(?=\s|$|\.)/i;
+const SOL = /(?:^|\s)(?:sol(?:ution)?|explanation|hint)\s*[:.\-]\s*/i;
 
 function group(items) {
   const sorted = items.slice().sort((a, b) => b.y - a.y || a.x - b.x);
@@ -23,14 +28,47 @@ function group(items) {
 }
 function pageLines(items, W) {
   if (!items.length) return [];
-  const mid = W / 2; let cross = 0, L = 0, R = 0;
-  items.forEach((i) => {
-    if (i.x < mid - 8 && i.x + i.w > mid + 8) cross++;
-    else if (i.x < mid) L++; else R++;
+
+  // Detect common 2- and 3-column page layouts using the horizontal
+  // position of text spans. Keep spans crossing a gutter in normal flow.
+  const layouts = [
+    { count: 3, cuts: [W / 3, (2 * W) / 3] },
+    { count: 2, cuts: [W / 2] },
+  ];
+  let best = null;
+
+  layouts.forEach((layout) => {
+    const buckets = Array(layout.count).fill(0);
+    let crossing = 0;
+    items.forEach((it) => {
+      const center = it.x + it.w / 2;
+      const crossed = layout.cuts.some((cut) => it.x < cut - 8 && it.x + it.w > cut + 8);
+      if (crossed) { crossing++; return; }
+      const col = layout.cuts.filter((cut) => center >= cut).length;
+      buckets[col]++;
+    });
+
+    const total = buckets.reduce((a, b) => a + b, 0);
+    const minShare = total ? Math.min(...buckets) / total : 0;
+    const crossShare = crossing / items.length;
+    // Require every proposed column to contain real content and avoid
+    // splitting pages whose text simply happens to sit near a boundary.
+    if (minShare < (layout.count === 3 ? 0.12 : 0.20) || crossShare > 0.06) return;
+    const score = minShare - crossShare * 2 + (layout.count === 3 ? 0.015 : 0);
+    if (!best || score > best.score) best = { ...layout, score };
   });
-  const two = items.length > 40 && cross <= items.length * 0.04 && L > items.length * 0.25 && R > items.length * 0.25;
-  if (two) return group(items.filter((i) => i.x + i.w / 2 < mid)).concat(group(items.filter((i) => i.x + i.w / 2 >= mid)));
-  return group(items);
+
+  if (!best) return group(items);
+
+  const columns = Array.from({ length: best.count }, () => []);
+  items.forEach((it) => {
+    const center = it.x + it.w / 2;
+    const col = best.cuts.filter((cut) => center >= cut).length;
+    columns[col].push(it);
+  });
+
+  // Read top-to-bottom within each column, then move left-to-right.
+  return columns.flatMap((column) => group(column));
 }
 async function extractPages(doc, cb) {
   const pages = [];
@@ -58,6 +96,39 @@ function cleanPages(pages) {
   }));
   return out;
 }
+function qMatch(line) {
+  if (/^\s*\(/.test(line)) return null;
+  const m = QSTART.exec(line); if (!m) return null;
+  const n = +m[1]; if (n < 1 || n > 300) return null;
+  return { num: n, rest: m[2], hasQ: /^\s*Q/i.test(line) };
+}
+function numChain(lines) {
+  const t = lines.join('\n'); let k = 0;
+  while (k < 5 && new RegExp('(?:^|\\s)(?:\\(?' + (k + 1) + '[.)])(?=\\s|$)').test(t)) k++;
+  return k;
+}
+const mk = (L) => new RegExp('(?:^|\\s)(?:\\(' + L + '\\)|' + L + '[.)](?=\\s|$))\\s*', 'g');
+function splitOptions(text) {
+  const sets = [['A', 'B', 'C', 'D', 'E'], ['a', 'b', 'c', 'd', 'e'], ['1', '2', '3', '4', '5']];
+  let best = null;
+  sets.forEach((labels, si) => {
+    const r0 = mk(labels[0]); let m0, chainBest = null;
+    while ((m0 = r0.exec(text))) {
+      const pos = [{ i: m0.index, e: m0.index + m0[0].length }]; let from = pos[0].e;
+      for (let k = 1; k < 5; k++) {
+        const r = mk(labels[k]); r.lastIndex = from; const m = r.exec(text); if (!m) break;
+        pos.push({ i: m.index, e: m.index + m[0].length }); from = pos[k].e;
+      }
+      if (pos.length >= 2 && (!chainBest || pos.length >= chainBest.length)) chainBest = pos;
+      r0.lastIndex = m0.index + 1;
+    }
+    if (chainBest && (!best || chainBest.length > best.pos.length || (chainBest.length === best.pos.length && chainBest[0].i > best.pos[0].i))) best = { pos: chainBest, style: ['A', 'a', '1'][si] };
+  });
+  const one = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+  if (!best) return { stem: one(text), opts: [], style: '' };
+  const opts = best.pos.map((p, k) => one(text.slice(p.e, best.pos[k + 1] ? best.pos[k + 1].i : text.length)));
+  return { stem: one(text.slice(0, best.pos[0].i)), opts, style: best.style };
+}
 function normAns(q, t) {
   t = String(t == null ? '' : t).trim(); if (!t) return '';
   if (q.type === 'mcq') {
@@ -67,6 +138,40 @@ function normAns(q, t) {
     return '';
   }
   return /^-?\d+(\.\d+)?$/.test(t) ? t : '';
+}
+function buildQ(raw) {
+  let text = raw.lines.join('\n'), inl = '', expl = '';
+  const m = INL.exec(text); if (m) { inl = m[1]; text = text.replace(INL, ' '); }
+  const s = SOL.exec(text); if (s) { expl = text.slice(s.index + s[0].length).replace(/\s*\n\s*/g, ' ').trim(); text = text.slice(0, s.index); }
+  const sp = splitOptions(text);
+  const q = { n: raw.n, sec: raw.sec || 'All questions', stem: sp.stem, opts: sp.opts, ans: '', expl, type: sp.opts.length >= 2 ? 'mcq' : 'num', paper: false };
+  if (inl) q.ans = normAns(q, inl);
+  return q;
+}
+function parseFrom(lines, start) {
+  const qs = []; let cur = null, expected = null, head = null, sec = null, secN = 0;
+  const flush = () => { if (cur) { qs.push(buildQ(cur)); cur = null; } };
+  for (let i = start; i < lines.length; i++) {
+    const ln = lines[i];
+    if (ln.length < 60 && HEAD.test(ln)) { head = ln; continue; }
+    const m = qMatch(ln);
+    if (m) {
+      let ok = false;
+      if (expected === null) ok = (m.num === 1);
+      else if (m.num === expected) ok = true;
+      else if (m.num === 1 && (head || (qs.length >= 4 && cur && (() => { const o = splitOptions(cur.lines.join('\n')); return o.opts.length >= 2 && o.style !== '1'; })()))) ok = true;
+      if (ok && cur && m.num > 1 && m.num <= 5 && !m.hasQ && numChain(cur.lines) === m.num - 1) ok = false;
+      if (ok) {
+        flush();
+        if (head) { sec = head; secN++; head = null; }
+        else if (m.num === 1 && expected !== null) { secN++; sec = 'Section ' + secN; }
+        cur = { n: m.num, sec, lines: [m.rest] }; expected = m.num + 1; continue;
+      }
+    }
+    if (cur) cur.lines.push(ln);
+  }
+  flush();
+  return qs;
 }
 function parseKey(text) {
   const out = []; let m; PAIR.lastIndex = 0;
@@ -80,6 +185,30 @@ function applyKey(pairs, qs) {
     if (k < pairs.length) { const a = normAns(q, pairs[k].a); if (a !== '') { q.ans = a; hit++; } j = k + 1; }
   });
   return hit;
+}
+function parseLines(lines) {
+  let q1 = -1;
+  for (let i = 0; i < lines.length; i++) { const m = qMatch(lines[i]); if (m && m.num === 1) { q1 = i; break; } }
+  let keyIdx = -1;
+  for (let i = Math.max(q1, 0) + 1; i < lines.length; i++) {
+    if (KEYHEAD.test(lines[i]) && !/^\s*answers?\s*[:\-=]\s*\(?[A-Ea-e0-9]/i.test(lines[i])) {
+      if (parseKey(lines.slice(i + 1, i + 60).join('\n')).length >= 5) { keyIdx = i; break; }
+    }
+  }
+  const qLines = keyIdx >= 0 ? lines.slice(0, keyIdx) : lines;
+  const pairs = keyIdx >= 0 ? parseKey(lines.slice(keyIdx + 1).join('\n')) : [];
+  const cands = [];
+  qLines.forEach((l, i) => { const m = qMatch(l); if (m && m.num === 1 && cands.length < 8) cands.push(i); });
+  let best = [], bestScore = -1;
+  cands.forEach((c) => {
+    let qs = parseFrom(qLines, c), j = -1;
+    for (let x = 1; x < qs.length; x++) { if (qs[x].n === 1) { j = x; break; } }
+    if (j > 0 && qs.slice(0, j).every((q) => q.type === 'num') && qs.slice(j).some((q) => q.type === 'mcq')) qs = qs.slice(j);
+    const sc = qs.filter((q) => q.type === 'mcq').length * 1000 + qs.length;
+    if (sc > bestScore) { bestScore = sc; best = qs; }
+  });
+  const hit = pairs.length ? applyKey(pairs, best) : 0;
+  return { qs: best, pairs, keyFound: keyIdx >= 0, keyHit: hit, chars: lines.join('').length };
 }
 
 /* ================= storage ================= */
@@ -111,7 +240,7 @@ const PRESETS = {
   cds_sec: { label: 'CDS Sectional · +1 / −⅓', exam: 'CDS', plus: 1, minus: 1 / 3, minPct: 0 },
   custom: { label: 'Custom marking', exam: null, plus: null, minus: null, minPct: 0 },
 };
-const SUBS = ['Full', 'Sectional'];
+const SUBS = ['Full', 'English', 'GK', 'Maths', 'Reasoning', 'Defence', 'Other'];
 
 export function initCbt(A) {
   const $ = A.$, esc = A.esc;
@@ -128,7 +257,7 @@ export function initCbt(A) {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
-  let T = null, S = null, R = null, stage = 'hub', busyMsg = '', errMsg = '', keyMsg = '', pdfDoc = null, timerId = null, delAsk = null, filter = 'all', on = false, lastLoggedTestId = null, minutesTouched = false, paperAnsCache = {};
+  let T = null, S = null, R = null, stage = 'hub', busyMsg = '', errMsg = '', keyMsg = '', pdfDoc = null, timerId = null, delAsk = null, filter = 'all', on = false, lastLoggedTestId = null;
   let lib = jget(LIB_KEY, []);
   const saveLib = () => { if (!jset(LIB_KEY, lib)) toast('Could not save to library (storage full).', true); };
 
@@ -171,52 +300,47 @@ export function initCbt(A) {
     const n = T.qs.length, keyed = T.qs.filter((q) => q.ans !== '').length, nm = T.qs.filter((q) => q.type === 'num' && !q.paper).length;
     const secs = secList();
     const c = T.cfg;
-    const optCount = (T.qs[0] && T.qs[0].opts.length === 5) ? 5 : 4;
     let h = '<div class="xcard"><div class="xcard-top"><h3>Configure CBT mock</h3><button type="button" class="xbtn ghost" data-act="home">← Back to Tests</button></div>' +
       '<p class="xm" id="cbtSummary" style="margin:0 0 8px">' + summaryText(n, keyed, nm, secs.length) + '</p><div id="cbtWarn">' + warnHtml(n, keyed) + '</div>' +
       '<div class="xf" style="margin-top:10px"><input data-cfg="title" value="' + esc(T.title) + '" aria-label="Test name" placeholder="Test name"></div>' +
       '<div class="xf"><select data-cfg="preset" aria-label="Marking scheme">' + Object.keys(PRESETS).map((k) => '<option value="' + k + '"' + (T.preset === k ? ' selected' : '') + '>' + PRESETS[k].label + '</option>').join('') + '</select>' +
       '<select data-cfg="exam" aria-label="Exam"><option' + (T.exam === 'AFCAT' ? ' selected' : '') + '>AFCAT</option><option' + (T.exam === 'CDS' ? ' selected' : '') + '>CDS</option></select>' +
-      '<select data-cfg="sub" aria-label="Test type">' + SUBS.map((s) => '<option' + ((T.sub === 'Full' ? 'Full' : 'Sectional') === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
-      '<div class="xf"><label class="cbt-f">Minutes<input id="cbtMinutes" data-cfg="minutes" type="number" min="1" max="600" value="' + c.minutes + '"></label>' +
+      '<select data-cfg="sub" aria-label="Subject">' + SUBS.map((s) => '<option' + (T.sub === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
+      '<div class="xf"><label class="cbt-f">Minutes<input data-cfg="minutes" type="number" min="1" max="600" value="' + c.minutes + '"></label>' +
       '<label class="cbt-f">Marks per correct<input data-cfg="plus" type="number" step="any" min="0" value="' + (Math.round(c.plus * 1000) / 1000) + '"></label>' +
       '<label class="cbt-f">Marks lost per wrong<input data-cfg="minus" type="number" step="any" min="0" value="' + (Math.round(c.minus * 1000) / 1000) + '"></label></div>' +
       '<label class="cbt-chk"><input type="checkbox" data-cfg="minusNum"' + (c.minusNum ? ' checked' : '') + '> Also deduct for wrong numerical answers</label>' +
       '<label class="cbt-chk"><input type="checkbox" data-cfg="log"' + (c.log !== false ? ' checked' : '') + '> Add the score to my Tests log when I finish</label>' +
       (T.sample ? '' : '<label class="cbt-chk"><input type="checkbox" data-cfg="save"' + (c.save !== false ? ' checked' : '') + '> Save this paper in My papers for retakes</label>') + '</div>';
 
-    if (T.paperMode || T.pdfBuf || pdfDoc) {
-      h += '<div class="xcard"><h3>PDF pages + answer sheet</h3><p class="xm" style="margin:0 0 8px">Original PDF pages appear next to the answer sheet during the test. Set the number of questions and options to match your paper.</p>' +
-        '<div class="xf"><label class="cbt-f">Number of questions<input id="cbtPmN" type="number" min="1" max="300" value="' + (n || 30) + '"></label>' +
-        '<label class="cbt-f">Options<select id="cbtPmO"><option value="4"' + (optCount === 4 ? ' selected' : '') + '>4 (A–D)</option><option value="5"' + (optCount === 5 ? ' selected' : '') + '>5 (A–E)</option></select></label></div></div>';
-    }
-
     h += '<div class="xcard"><h3>Answer key</h3><p class="xm" style="margin:0 0 8px">Missing answers? Paste a key like <span class="mono">1-A, 2-C, 3-12.5</span> (or just <span class="mono">A C B D …</span> in order) or add a key PDF. Questions without an answer are not scored.</p>' +
       '<div class="xf"><textarea id="cbtKeyText" rows="2" class="cbt-ta" placeholder="1-A 2-C 3-B 4-D"></textarea></div>' +
       '<div class="xf"><button type="button" class="xbtn" data-act="applyKey">Apply pasted key</button><label class="xbtn ghost cbt-lbl">Add key PDF<input type="file" id="cbtKeyFile" accept="application/pdf,.pdf" hidden></label></div>' +
-      '<div class="xm mono" id="cbtKeyMsg">' + esc(keyMsg) + '</div></div>';
+      '<div class="xm mono" id="cbtKeyMsg">' + esc(keyMsg || (T.keyFound ? 'Answer key found in the PDF: matched ' + T.keyHit + ' answers.' : '')) + '</div></div>';
 
+    if (T.pdfBuf || pdfDoc) {
+      h += '<div class="xcard"><h3>Diagrams or garbled text?</h3><p class="xm" style="margin:0 0 8px">Show the original PDF pages next to an answer sheet. You read each question in the PDF and mark A–D. Works for scanned PDFs too.</p>' +
+        '<div class="xf"><label class="cbt-f">Number of questions<input id="cbtPmN" type="number" min="1" max="300" value="' + (n || 30) + '"></label>' +
+        '<label class="cbt-f">Options<select id="cbtPmO"><option value="4">4 (A–D)</option><option value="5">5 (A–E)</option></select></label></div>' +
+        '<button type="button" class="xbtn ghost" data-act="paper">Use PDF pages + answer sheet</button></div>';
+    }
     h += '<div class="xcard"><h3>' + (T.paperMode ? 'Answer sheet key (for scoring)' : 'Questions') + '</h3>' + qListHtml() + '</div>' +
       '<div class="cbt-bar"><button type="button" class="xbtn cbt-start" data-act="start">Start test</button></div>';
     return h;
   }
-  function summaryText(n, keyed, nm, ns) {
-    if (T && T.paperMode) return (pdfDoc ? pdfDoc.numPages + ' PDF page' + (pdfDoc.numPages === 1 ? '' : 's') + ' · ' : '') + n + ' question' + (n === 1 ? '' : 's') + ' · ' + keyed + ' with an answer';
-    return n ? n + ' question' + (n === 1 ? '' : 's') + ' in ' + ns + ' section' + (ns === 1 ? '' : 's') + ' · ' + keyed + ' with an answer' + (nm ? ' · ' + nm + ' numerical' : '') : 'No questions detected.';
-  }
+  function summaryText(n, keyed, nm, ns) { return n ? n + ' question' + (n === 1 ? '' : 's') + ' in ' + ns + ' section' + (ns === 1 ? '' : 's') + ' · ' + keyed + ' with an answer' + (nm ? ' · ' + nm + ' numerical' : '') : 'No questions detected.'; }
   function warnHtml(n, keyed) {
     let h = '';
     if (T.sample) h += '<div class="cbt-note">Made-up sample test for trying the exam screen. Its score is not logged.</div>';
-    if (!n) h += '<div class="cbt-note bad">No questions in this test.</div>';
-    if (n && keyed < n) h += '<div class="cbt-note warn">' + (n - keyed) + ' question' + (n - keyed === 1 ? ' has' : 's have') + ' no answer yet. Paste a key below or ' + (T.paperMode ? 'fill the answer grid below' : 'open a question to set it') + '. Questions without an answer are left out of the score.</div>';
+    if (T.noText) h += '<div class="cbt-note bad">This PDF has almost no selectable text, so it is probably scanned. Use "PDF pages + answer sheet" below.</div>';
+    else if (!n) h += '<div class="cbt-note bad">No numbered questions were found. Use "PDF pages + answer sheet" below, or try a different PDF.</div>';
+    if (n && keyed < n) h += '<div class="cbt-note warn">' + (n - keyed) + ' question' + (n - keyed === 1 ? ' has' : 's have') + ' no answer yet. Paste a key below or open a question to set it. Questions without an answer are left out of the score.</div>';
+    if (n && !T.paperMode && !T.sample) h += '<div class="cbt-note">Skim a few questions below. If formulas or diagrams look wrong, switch to PDF pages + answer sheet.</div>';
     return h;
   }
   function pill(q) { return '<span class="cbt-pill ' + (q.ans ? 'ok' : '') + '">' + (q.ans ? 'Answer ' + esc(q.ans) : 'No answer') + '</span>'; }
-  function paperGridInnerHtml() {
-    return T.qs.map((q, i) => '<label>Q' + q.n + '<input type="text" maxlength="8" data-qf="paperAns" data-qi="' + i + '" value="' + esc(q.ans) + '" aria-label="Answer for question ' + q.n + '"></label>').join('');
-  }
   function qListHtml() {
-    if (T.paperMode) return '<div class="cbt-keygrid" id="cbtKeyGrid">' + paperGridInnerHtml() + '</div>';
+    if (T.paperMode) return '<div class="cbt-keygrid">' + T.qs.map((q, i) => '<label>Q' + q.n + '<input type="text" maxlength="8" data-qf="paperAns" data-qi="' + i + '" value="' + esc(q.ans) + '" aria-label="Answer for question ' + q.n + '"></label>').join('') + '</div>';
     const multi = secList().length > 1; let last = null, h = '';
     T.qs.forEach((q, i) => {
       if (multi && q.sec !== last) { h += '<div class="cbt-sech mono">' + esc(q.sec) + '</div>'; last = q.sec; }
@@ -236,56 +360,23 @@ export function initCbt(A) {
   function trimmedOpts(q) { const o = q.opts.map((x) => String(x || '').trim()); while (o.length && !o[o.length - 1]) o.pop(); return o; }
 
   /* ---------- upload flow ---------- */
-  function buildPaperQs(n, k) {
-    const opts = [];
-    for (let i = 0; i < k; i++) opts.push('');
-    const qs = [];
-    for (let j = 1; j <= n; j++) {
-      const q = { n: j, sec: 'Paper', stem: 'Read question ' + j + ' in the PDF, then choose your answer.', opts: opts.slice(), ans: '', expl: '', type: 'mcq', paper: true };
-      if (paperAnsCache[j]) q.ans = normAns(q, paperAnsCache[j]);
-      qs.push(q);
-    }
-    return qs;
-  }
-  function updatePaperSheet(n, k) {
-    if (!T || !T.paperMode) return;
-    T.qs = buildPaperQs(n, k);
-    if (!minutesTouched) {
-      T.cfg.minutes = Math.max(10, Math.round(n * 1.2));
-      const mEl = $('cbtMinutes'); if (mEl) mEl.value = T.cfg.minutes;
-    }
-    const grid = $('cbtKeyGrid');
-    if (grid) grid.innerHTML = paperGridInnerHtml();
-    refreshSetupBits();
-  }
-  function cacheKeyPairs(pairs, optCount) {
-    const probe = { type: 'mcq', opts: new Array(optCount).fill('') };
-    pairs.forEach((p) => {
-      if (p.n >= 1 && p.n <= 300) {
-        const a = normAns(probe, p.a);
-        if (a !== '') paperAnsCache[p.n] = a;
-      }
-    });
-  }
   async function openPdf(file) {
     if (!file) return;
-    errMsg = ''; busyMsg = 'Opening ' + file.name + '…'; render();
+    errMsg = ''; busyMsg = 'Reading ' + file.name + '…'; render();
     try {
       const buf = await file.arrayBuffer();
       const doc = await openDoc(buf);
+      const pages = await extractPages(doc, (p, n) => { busyMsg = 'Reading page ' + p + ' of ' + n + '…'; const el = $('cbtBusyMsg') || sec.querySelector('.cbt-note'); if (el) el.textContent = busyMsg; });
+      const lines = cleanPages(pages), r = parseLines(lines);
       pdfDoc = doc;
-      minutesTouched = false;
-      paperAnsCache = {};
-      const defaultN = 30;
       T = {
-        id: newId(), title: file.name.replace(/\.pdf$/i, ''), exam: 'AFCAT', sub: 'Full', preset: 'afcat', paperMode: true,
-        qs: buildPaperQs(defaultN, 4), pdfBuf: buf,
-        cfg: { minutes: Math.max(10, Math.round(defaultN * 1.2)), plus: 3, minus: 1, minusNum: false, log: true, save: true },
+        id: newId(), title: file.name.replace(/\.pdf$/i, ''), exam: 'AFCAT', sub: 'Full', preset: 'afcat', paperMode: false, qs: r.qs, pdfBuf: buf, keyPairs: r.pairs, keyFound: r.keyFound, keyHit: r.keyHit, noText: r.chars < 80,
+        cfg: { minutes: Math.max(10, Math.round(r.qs.length * 1.2)), plus: 3, minus: 1, minusNum: false, log: true, save: true },
       };
       busyMsg = ''; keyMsg = ''; stage = 'setup'; render(); window.scrollTo(0, 0);
     } catch (e) {
       busyMsg = '';
-      errMsg = /password/i.test(String(e && e.message)) ? 'This PDF is password protected. Remove the password and try again.' : 'Could not open this PDF (' + (e && e.message ? e.message : 'unknown error') + ').';
+      errMsg = /password/i.test(String(e && e.message)) ? 'This PDF is password protected. Remove the password and try again.' : 'Could not read this PDF (' + (e && e.message ? e.message : 'unknown error') + ').';
       render();
     }
   }
@@ -295,22 +386,23 @@ export function initCbt(A) {
     try {
       const doc = await openDoc(await file.arrayBuffer());
       const pairs = parseKey(cleanPages(await extractPages(doc)).join('\n'));
-      const hit = applyKey(pairs, T.qs);
-      if (T.paperMode) cacheKeyPairs(pairs, (T.qs[0] && T.qs[0].opts.length) || 4);
-      applyKeyMsg(hit, pairs.length);
+      applyKeyMsg(applyKey(pairs, T.qs), pairs.length);
     } catch (e) { keyMsg = 'Could not read that PDF.'; render(); }
   }
   function applyKeyMsg(hit, total) { keyMsg = 'Matched ' + hit + ' of ' + T.qs.length + ' answers' + (total ? ' (found ' + total + ' entries).' : '.'); render(); }
   function assignSequential(text) {
     const tk = text.trim().split(/[\s,;]+/).filter(Boolean);
     if (tk.length < 2 || !tk.every((t) => /^[A-Ea-e1-5]$/.test(t))) return -1;
-    let hit = 0;
-    T.qs.forEach((q, i) => { if (i < tk.length) { const a = normAns(q, tk[i]); if (a) { q.ans = a; hit++; } } });
-    if (T.paperMode) {
-      const probe = { type: 'mcq', opts: (T.qs[0] && T.qs[0].opts) || ['', '', '', ''] };
-      tk.forEach((val, i) => { if (i < 300) { const a = normAns(probe, val); if (a) paperAnsCache[i + 1] = a; } });
-    }
-    return hit;
+    let hit = 0; T.qs.forEach((q, i) => { if (i < tk.length) { const a = normAns(q, tk[i]); if (a) { q.ans = a; hit++; } } }); return hit;
+  }
+  function makePaperMode() {
+    const n = Math.max(1, Math.min(300, parseInt($('cbtPmN').value, 10) || 30)), k = parseInt($('cbtPmO').value, 10) || 4;
+    const opts = []; for (let i = 0; i < k; i++) opts.push('');
+    T.paperMode = true; T.noText = false; T.qs = [];
+    for (let j = 1; j <= n; j++) T.qs.push({ n: j, sec: 'Paper', stem: 'Read question ' + j + ' in the PDF, then choose your answer.', opts: opts.slice(), ans: '', expl: '', type: 'mcq', paper: true });
+    if (T.keyPairs && T.keyPairs.length) applyKey(T.keyPairs, T.qs);
+    T.cfg.minutes = Math.max(T.cfg.minutes, Math.round(n * 1.2));
+    render();
   }
 
   /* ---------- exam ---------- */
@@ -508,24 +600,14 @@ export function initCbt(A) {
     const t = e.target;
     if (t.id === 'cbtFile') { openPdf(t.files[0]); t.value = ''; return; }
     if (t.id === 'cbtKeyFile') { addKeyPdf(t.files[0]); t.value = ''; return; }
-    if (t.id === 'cbtPmN' && T && T.paperMode) {
-      const n = Math.max(1, Math.min(300, parseInt(t.value, 10) || T.qs.length || 30));
-      t.value = n;
-      updatePaperSheet(n, parseInt($('cbtPmO').value, 10) || 4);
-      return;
-    }
-    if (t.id === 'cbtPmO' && T && T.paperMode) {
-      const k = parseInt(t.value, 10) || 4;
-      updatePaperSheet(T.qs.length || 30, k);
-      return;
-    }
     const c = t.dataset && t.dataset.cfg; if (!c || !T) return;
     if (c === 'preset') {
       T.preset = t.value; const p = PRESETS[t.value];
       if (p.exam) {
         T.exam = p.exam; T.cfg.plus = p.plus; T.cfg.minus = p.minus;
-        if (t.value === 'cds_sec') T.sub = 'Sectional';
-        else if (t.value === 'afcat') T.sub = 'Full';
+        if (t.value === 'cds_math') T.sub = 'Maths';
+        else if (t.value === 'cds_eng' && T.sub !== 'English' && T.sub !== 'GK') T.sub = 'English';
+        else if (t.value === 'afcat' && T.sub === 'Maths') T.sub = 'Full';
       }
       render();
     } else if (c === 'exam') T.exam = t.value;
@@ -536,14 +618,9 @@ export function initCbt(A) {
   });
   sec.addEventListener('input', (e) => {
     const t = e.target; if (!T) return;
-    if (t.id === 'cbtPmN' && T.paperMode) {
-      const raw = parseInt(t.value, 10);
-      if (!isNaN(raw) && raw >= 1) updatePaperSheet(Math.min(300, raw), parseInt($('cbtPmO').value, 10) || 4);
-      return;
-    }
     const c = t.dataset && t.dataset.cfg;
     if (c === 'title') T.title = t.value || 'Mock test';
-    else if (c === 'minutes') { minutesTouched = true; T.cfg.minutes = Math.max(1, num(t.value, 60)); }
+    else if (c === 'minutes') T.cfg.minutes = Math.max(1, num(t.value, 60));
     else if (c === 'plus') { T.cfg.plus = num(t.value, 0); T.preset = 'custom'; }
     else if (c === 'minus') { T.cfg.minus = Math.max(0, num(t.value, 0)); T.preset = 'custom'; }
     const f = t.dataset && t.dataset.qf; if (!f) return;
@@ -553,7 +630,6 @@ export function initCbt(A) {
     else if (f === 'opt') { q.opts[+t.dataset.k] = t.value; recalcType(q); }
     else if (f === 'ans' || f === 'paperAns') {
       const save = q.opts, tmp = f === 'paperAns' ? q.opts : trimmedOpts(q); q.opts = tmp; q.ans = normAns(q, t.value); q.opts = save;
-      if (f === 'paperAns') paperAnsCache[q.n] = q.ans;
       const p = $('cbtPill' + i); if (p) p.innerHTML = pill(q); refreshSetupBits();
     }
   });
@@ -564,13 +640,10 @@ export function initCbt(A) {
     else if (a === 'applyKey') {
       const t = $('cbtKeyText').value; if (!t.trim()) return;
       let pairs = parseKey(t), hit = pairs.length ? applyKey(pairs, T.qs) : 0;
-      if (hit < T.qs.length * 0.3) {
-        const h2 = assignSequential(t);
-        if (h2 > hit) { hit = h2; pairs = []; }
-      }
-      if (T.paperMode && pairs.length) cacheKeyPairs(pairs, (T.qs[0] && T.qs[0].opts.length) || 4);
+      if (hit < T.qs.length * 0.3) { const h2 = assignSequential(t); if (h2 > hit) { hit = h2; pairs = []; } }
       applyKeyMsg(hit, pairs.length);
-    } else if (a === 'start') startExam();
+    } else if (a === 'paper') makePaperMode();
+    else if (a === 'start') startExam();
     else if (a === 'retake') { T.qs.forEach((q) => { if (!q.paper) { q.opts = trimmedOpts(q); } }); startExam(); }
     else if (a === 'edit') { stage = 'setup'; render(); window.scrollTo(0, 0); }
     else if (a === 'filter') { filter = v; render(); }
@@ -600,9 +673,6 @@ export function initCbt(A) {
     libStart: async (id) => {
       const p = lib.find((x) => x.id === id); if (!p) return false;
       T = JSON.parse(JSON.stringify(p)); T.keyFound = false; T.cfg.save = true; if (T.cfg.log == null) T.cfg.log = true;
-      T.sub = T.sub === 'Full' ? 'Full' : 'Sectional';
-      minutesTouched = true; paperAnsCache = {};
-      T.qs.forEach((q) => { if (q.ans) paperAnsCache[q.n] = q.ans; });
       pdfDoc = null; T.pdfBuf = null;
       if (T.paperMode) { const buf = await idbGet(T.id); if (!buf) { toast('The original PDF is no longer stored on this device. Upload it again.', true); return false; } T.pdfBuf = buf; pdfDoc = await openDoc(buf); }
       stage = 'setup'; render(); window.scrollTo(0, 0); return true;
