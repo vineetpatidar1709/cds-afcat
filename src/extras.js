@@ -4,17 +4,17 @@ export function initExtras(A) {
   var toastTimer = null;
 
   var KINDS = ["PPDT", "TAT", "WAT", "SRT", "GD", "Interview", "OIR", "GPE", "Lecturette", "CPSS"];
-  var TEST_SUBS = ["Full", "English", "GK", "Maths", "Reasoning", "Defence", "Other"];
+  var TEST_SUBS = ["Full", "Sectional"];
 
   var PAPERS = {
-    afcat:     { label: "AFCAT Full (100 Qs · 300M · +3/−1)",       exam: "AFCAT", sub: "Full",    qs: 100, max: 300, pos: 3,      neg: 1,      minPct: 0,  calc: true },
-    afcat_sec: { label: "AFCAT Sectional (+3/−1 · custom Qs)",     exam: "AFCAT", sub: "English", qs: 25,  max: 75,  pos: 3,      neg: 1,      minPct: 0,  calc: true, customQs: true },
-    cds_eng:   { label: "CDS English (120 Qs · 100M · 1/3rd)",     exam: "CDS",   sub: "English", qs: 120, max: 100, pos: 5 / 6,  neg: 5 / 18, minPct: 20, calc: true },
-    cds_gk:    { label: "CDS GK (120 Qs · 100M · 1/3rd)",          exam: "CDS",   sub: "GK",      qs: 120, max: 100, pos: 5 / 6,  neg: 5 / 18, minPct: 20, calc: true },
-    cds_math:  { label: "CDS Maths (100 Qs · 100M · +1/−0.33)",    exam: "CDS",   sub: "Maths",   qs: 100, max: 100, pos: 1,      neg: 1 / 3,  minPct: 20, calc: true },
-    cds_sec:   { label: "CDS Sectional (+1/−0.33 · custom Qs)",    exam: "CDS",   sub: "English", qs: 30,  max: 30,  pos: 1,      neg: 1 / 3,  minPct: 0,  calc: true, customQs: true },
-    cds_ima:   { label: "CDS Full · IMA/INA/AFA (300M)",           exam: "CDS",   sub: "Full",    qs: 340, max: 300, pos: 0,      neg: 0,      minPct: 0,  calc: false },
-    cds_ota:   { label: "CDS Full · OTA (200M)",                   exam: "CDS",   sub: "Full",    qs: 240, max: 200, pos: 0,      neg: 0,      minPct: 0,  calc: false }
+    afcat:     { label: "AFCAT Full (100 Qs · 300M · +3/−1)",       exam: "AFCAT", sub: "Full",      qs: 100, max: 300, pos: 3,      neg: 1,      minPct: 0,  calc: true },
+    afcat_sec: { label: "AFCAT Sectional (+3/−1 · custom Qs)",     exam: "AFCAT", sub: "Sectional", qs: 25,  max: 75,  pos: 3,      neg: 1,      minPct: 0,  calc: true, customQs: true },
+    cds_eng:   { label: "CDS English (120 Qs · 100M · 1/3rd)",     exam: "CDS",   sub: "Sectional", qs: 120, max: 100, pos: 5 / 6,  neg: 5 / 18, minPct: 20, calc: true },
+    cds_gk:    { label: "CDS GK (120 Qs · 100M · 1/3rd)",          exam: "CDS",   sub: "Sectional", qs: 120, max: 100, pos: 5 / 6,  neg: 5 / 18, minPct: 20, calc: true },
+    cds_math:  { label: "CDS Maths (100 Qs · 100M · +1/−0.33)",    exam: "CDS",   sub: "Sectional", qs: 100, max: 100, pos: 1,      neg: 1 / 3,  minPct: 20, calc: true },
+    cds_sec:   { label: "CDS Sectional (+1/−0.33 · custom Qs)",    exam: "CDS",   sub: "Sectional", qs: 30,  max: 30,  pos: 1,      neg: 1 / 3,  minPct: 0,  calc: true, customQs: true },
+    cds_ima:   { label: "CDS Full · IMA/INA/AFA (300M)",           exam: "CDS",   sub: "Full",      qs: 340, max: 300, pos: 0,      neg: 0,      minPct: 0,  calc: false },
+    cds_ota:   { label: "CDS Full · OTA (200M)",                   exam: "CDS",   sub: "Full",      qs: 240, max: 200, pos: 0,      neg: 0,      minPct: 0,  calc: false }
   };
 
   A.TABS.forEach(function (t) {
@@ -235,7 +235,10 @@ export function initExtras(A) {
   function filteredTests() {
     var T = S().tests.slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
     if (testFilter !== "all") T = T.filter(function (t) { return t.e === testFilter; });
-    if (testSubFilter !== "all") T = T.filter(function (t) { return testSubject(t) === testSubFilter; });
+    if (testSubFilter !== "all") T = T.filter(function (t) {
+      var s = testSubject(t);
+      return testSubFilter === "Full" ? s === "Full" : s !== "Full";
+    });
     if (testSourceFilter === "cbt") T = T.filter(function (t) { return !!t.cbt; });
     else if (testSourceFilter === "logged") T = T.filter(function (t) { return !t.cbt; });
     return T;
@@ -264,7 +267,7 @@ export function initExtras(A) {
     var subOpts = TEST_SUBS.map(function (sub) {
       return '<option value="' + sub + '">' + sub + '</option>';
     }).join("");
-    var subFilterOpts = '<option value="all"' + (testSubFilter === "all" ? " selected" : "") + '>All subjects</option>' +
+    var subFilterOpts = '<option value="all"' + (testSubFilter === "all" ? " selected" : "") + '>All types</option>' +
       TEST_SUBS.map(function (sub) {
         return '<option value="' + sub + '"' + (testSubFilter === sub ? " selected" : "") + '>' + sub + '</option>';
       }).join("");
@@ -279,7 +282,7 @@ export function initExtras(A) {
     ) : "";
 
     var cbtBody = '<p class="xm" style="margin:0 0 10px">Upload a question-paper PDF to take a timed CBT mock on this device. Scores, accuracy and weak sections log directly into your History &amp; Trends below.</p>' +
-      '<label class="cbt-drop" id="cbtDrop"><input type="file" id="cbtFile" accept="application/pdf,.pdf" hidden><b>Choose a PDF or drop it here</b><span class="mono">Text-based PDFs auto-parse questions &amp; key · scanned PDFs use page mode</span></label>' +
+      '<label class="cbt-drop" id="cbtDrop"><input type="file" id="cbtFile" accept="application/pdf,.pdf" hidden><b>Choose a PDF or drop it here</b><span class="mono">Opens PDF pages beside an interactive answer sheet</span></label>' +
       (busy.busyMsg ? '<div class="cbt-note" id="cbtBusyMsg">' + esc(busy.busyMsg) + '</div>' : '') +
       (busy.errMsg ? '<div class="cbt-note bad">' + esc(busy.errMsg) + '</div>' : '') +
       '<div class="xf" style="margin:10px 0 0"><button type="button" class="xbtn ghost" data-a="cbtSample">Try a sample test</button></div>' +
@@ -295,14 +298,14 @@ export function initExtras(A) {
       }).join("") : '<p class="xm">Papers you save during CBT setup appear here for one-click retakes without re-uploading.</p>');
 
     var calcBody = '<div class="xf"><input id="tN" placeholder="Test name (e.g. English Sectional #1)"><input id="tD" type="date" value="' + today() + '"></div>' +
-      '<div class="xf"><select id="tPaper">' + paperOpts + '</select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select></div>' +
+      '<div class="xf"><select id="tPaper">' + paperOpts + '</select><select id="tSubTag" aria-label="Test type">' + subOpts + '</select></div>' +
       '<div class="xf"><input id="tQ" type="number" min="1" value="100" readonly placeholder="Total Qs" title="Total questions"><input id="tC" type="number" min="0" placeholder="Correct Qs"><input id="tWr" type="number" min="0" placeholder="Wrong Qs"></div>' +
       '<div class="xm mono" id="tCalcPreview">Enter Correct &amp; Wrong answers to auto-calculate negative marking.</div>' +
       '<div class="xf" style="margin-top:8px"><input id="tW" placeholder="Weak areas / remarks (optional)"></div>' +
       '<button type="button" class="xbtn" data-a="addTest">Add test</button>';
 
     var manualBody = '<div class="xf"><input id="tN" placeholder="Test name (e.g. CDS Full Mock #2)"><input id="tD" type="date" value="' + today() + '"></div>' +
-      '<div class="xf"><select id="tE"><option>CDS</option><option>AFCAT</option></select><select id="tSubTag" aria-label="Subject">' + subOpts + '</select><input id="tS" type="number" step="any" placeholder="Score"><input id="tM" type="number" value="100" placeholder="Max"></div>' +
+      '<div class="xf"><select id="tE"><option>CDS</option><option>AFCAT</option></select><select id="tSubTag" aria-label="Test type">' + subOpts + '</select><input id="tS" type="number" step="any" placeholder="Score"><input id="tM" type="number" value="100" placeholder="Max"></div>' +
       '<div class="xf" style="margin-top:8px"><input id="tW" placeholder="Weak areas / remarks (optional)"></div>' +
       '<button type="button" class="xbtn" data-a="addTest">Add test</button>';
 
@@ -320,7 +323,7 @@ export function initExtras(A) {
       '<div class="xcard">' +
       '<div class="xcard-top"><h3>Performance Trend</h3>' +
       '<div class="xrow-btns test-filters">' +
-      '<select id="tSubFilter" class="filter-select" style="height:30px;font-size:12px" aria-label="Filter by subject">' + subFilterOpts + '</select>' +
+      '<select id="tSubFilter" class="filter-select" style="height:30px;font-size:12px" aria-label="Filter by test type">' + subFilterOpts + '</select>' +
       '<div class="seg">' +
       '<button type="button" data-a="tSrc" data-v="all" class="' + (testSourceFilter === "all" ? "on" : "") + '">All</button>' +
       '<button type="button" data-a="tSrc" data-v="cbt" class="' + (testSourceFilter === "cbt" ? "on" : "") + '">CBT</button>' +

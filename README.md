@@ -19,16 +19,9 @@ Inside **Tests**, you can either run a timed CBT mock from a question-paper PDF 
 - Code: `src/cbt.js`, `src/cbt.css`, `src/extras.js`. Bumped the service worker cache to `passbook-v6`.
 
 ## Weightage (v7)
-<<<<<<< HEAD
 - Stars are per exam and follow the CDS / AFCAT / both filter.
 - An **HY** badge marks high-yield topics.
-- Service worker cache is `passbook-v7`.
-=======
-- Stars are now per exam. The CDS / AFCAT / both filter switches the stars; the combined view shows the blended value, and Deadline-first uses AFCAT stars in Phase 1 and CDS stars in Phase 2.
-- An **HY** badge marks high-yield topics inside a section, taken from the weightage PDFs (Polity, History, Geography, science and reasoning).
-- Added the topics the PDFs rank High that were missing, plus a CDS-only Computer science section. Bumped the service worker cache to `passbook-v7`.
-- Saved progress is keyed by item position, so new sections and items are only ever appended. The method and star scale are documented at the top of `META` in `src/data.js`.
->>>>>>> 6b9e14fbee88972b991d244bc145bcb93527b3c3
+- Service worker cache is `passbook-v8`.
 
 ## Run
     npm install
